@@ -276,3 +276,66 @@ class VectorStore:
                 file=sys.stderr,
             )
             return False
+
+    def get_metadata(
+        self, collection_name: str, where: dict | None = None
+    ) -> tuple[list[str], list[dict]]:
+        """Get all IDs and metadata for documents matching a filter.
+
+        Args:
+            collection_name: Name of the collection.
+            where: Optional metadata filter (e.g., {"library": "tokio"}).
+
+        Returns:
+            Tuple of (list_of_ids, list_of_metadata_dicts).
+            Returns empty lists if the collection doesn't exist or is empty.
+        """
+        try:
+            collection = self._client.get_collection(collection_name)
+        except Exception as e:
+            print(
+                f"Warning: get_metadata failed for collection '{collection_name}': {e}",
+                file=sys.stderr,
+            )
+            return [], []
+
+        if collection.count() == 0:
+            return [], []
+
+        kwargs: dict = {"include": ["metadatas"]}
+        if where:
+            kwargs["where"] = where
+
+        data = collection.get(**kwargs)
+        return data["ids"] or [], data["metadatas"] or []
+
+    def delete_by_ids(self, collection_name: str, ids: list[str]) -> int:
+        """Delete documents by their IDs.
+
+        Args:
+            collection_name: Name of the collection.
+            ids: List of document IDs to delete.
+
+        Returns:
+            Number of documents deleted.
+        """
+        if not ids:
+            return 0
+
+        try:
+            collection = self._client.get_collection(collection_name)
+        except Exception as e:
+            print(
+                f"Warning: delete_by_ids failed for collection '{collection_name}': {e}",
+                file=sys.stderr,
+            )
+            return 0
+
+        # ChromaDB may reject IDs that don't exist; filter to existing ones
+        existing = collection.get(ids=ids, include=[])
+        existing_ids = set(existing["ids"])
+        to_delete = [iid for iid in ids if iid in existing_ids]
+
+        if to_delete:
+            collection.delete(ids=to_delete)
+        return len(to_delete)
