@@ -1,7 +1,8 @@
 # api-docs-mcp
 
 [![Python](https://img.shields.io/badge/Python-3.10+-blue.svg)](https://www.python.org/)
-[![MCP](https://img.shields.io/badge/MCP Server-stdio-green.svg)](https://modelcontextprotocol.io/)
+
+[![MCP](https://img.shields.io/badge/MCP_Server-stdio-green.svg)](https://modelcontextprotocol.io/)
 
 An MCP (Model Context Protocol) server that gives AI coding assistants access to up-to-date API documentation via Retrieval-Augmented Generation (RAG). Crawl any documentation site, index it into a vector store, and query it semantically — so your LLM always has accurate, current docs at its fingertips.
 
