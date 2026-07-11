@@ -1,0 +1,22 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "api-docs-mcp"
+version = "0.1.0"
+description = "MCP server providing LLMs with up-to-date API documentation via RAG"
+requires-python = ">=3.12"
+dependencies = [
+    "mcp>=1.27.1",
+    "click>=8.1.0",
+    "chromadb>=1.0.0",
+    "sentence-transformers>=3.0.0",
+    "crawl4ai>=0.6.0",
+]
+
+[project.scripts]
+api-docs-mcp = "api_docs_mcp.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["api_docs_mcp"]
