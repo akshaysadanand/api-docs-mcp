@@ -133,14 +133,10 @@ async def crawl_documentation(
                         clean_url = f"{abs_parsed.scheme}://{abs_parsed.netloc}{abs_parsed.path}"
                         if _is_same_scope(clean_url) and clean_url not in visited:
                             queue.append((clean_url, depth + 1))
-                    # Rate limit between pages
-                    await asyncio.sleep(_CRAWL_DELAY_SECONDS)
 
             except Exception as e:
                 print(f"  ERROR: {url}: {e}", file=sys.stderr)
                 continue
-            # Rate limit between pages
-            await asyncio.sleep(_CRAWL_DELAY_SECONDS)
 
     print(
         f"Crawl complete: {len(results)} pages crawled, "
