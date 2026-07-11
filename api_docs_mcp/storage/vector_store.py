@@ -7,10 +7,13 @@ Data stored at ~/.local/share/api-docs-mcp/ by default.
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import chromadb
+
+_UPSERT_BATCH_SIZE = 5000
 
 
 def _default_data_dir() -> str:
@@ -95,10 +98,9 @@ class VectorStore:
             metadatas: Metadata dicts for each chunk.
         """
         collection = self._get_or_create_collection(collection_name)
-        # ChromaDB has a batch size limit; process in chunks of 5000
-        batch_size = 5000
-        for i in range(0, len(ids), batch_size):
-            end = i + batch_size
+        # ChromaDB has a batch size limit; process in chunks
+        for i in range(0, len(ids), _UPSERT_BATCH_SIZE):
+            end = i + _UPSERT_BATCH_SIZE
             collection.upsert(
                 ids=ids[i:end],
                 documents=documents[i:end],
@@ -129,7 +131,11 @@ class VectorStore:
         """
         try:
             collection = self._client.get_collection(collection_name)
-        except Exception:
+        except Exception as e:
+            print(
+                f"Warning: query failed for collection '{collection_name}': {e}",
+                file=sys.stderr,
+            )
             return QueryResult()
 
         kwargs: dict = {
@@ -166,7 +172,11 @@ class VectorStore:
         """
         try:
             collection = self._client.get_collection(collection_name)
-        except Exception:
+        except Exception as e:
+            print(
+                f"Warning: delete failed for collection '{collection_name}': {e}",
+                file=sys.stderr,
+            )
             return 0
 
         # Get matching IDs first
@@ -208,7 +218,11 @@ class VectorStore:
         """
         try:
             collection = self._client.get_collection(collection_name)
-        except Exception:
+        except Exception as e:
+            print(
+                f"Warning: metadata query failed for collection '{collection_name}': {e}",
+                file=sys.stderr,
+            )
             return []
 
         if collection.count() == 0:
@@ -256,5 +270,9 @@ class VectorStore:
         try:
             self._client.get_collection(name)
             return True
-        except Exception:
+        except Exception as e:
+            print(
+                f"Warning: collection_exists check failed for '{name}': {e}",
+                file=sys.stderr,
+            )
             return False
