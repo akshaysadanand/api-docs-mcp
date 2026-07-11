@@ -79,7 +79,7 @@ async def crawl_documentation(
     )
     crawl_config = CrawlerRunConfig(
         cache_mode=CacheMode.BYPASS,
-        wait_until="domcontentloaded",
+        wait_until="networkidle",
     )
 
     print(f"Starting crawl of {start_url}", file=sys.stderr)
