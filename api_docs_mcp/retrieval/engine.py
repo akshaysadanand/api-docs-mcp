@@ -7,7 +7,7 @@ for all search-related MCP tools.
 from __future__ import annotations
 
 from api_docs_mcp.embeddings.model import EmbeddingModel
-from api_docs_mcp.storage.vector_store import VectorStore
+from api_docs_mcp.storage.vector_store import QueryResult, VectorStore
 
 
 class RetrievalEngine:
@@ -51,7 +51,7 @@ class RetrievalEngine:
 
     def _format_results(
         self,
-        query_result,
+        query_result: QueryResult,
         total_label: str = "results",
     ) -> str:
         """Format query results into a readable string.
@@ -242,20 +242,20 @@ class RetrievalEngine:
         Returns:
             Formatted string listing all indexed sources.
         """
-        collections = self._store.list_collections()
-        if not collections:
+        all_collections = self._store.list_collections()
+        if not all_collections:
             return "No documentation has been indexed yet. Use add_documentation to get started."
 
         if language:
-            collections = [c for c in collections if c.name == language]
+            collections = [c for c in all_collections if c.name == language]
             if not collections:
-                all_names = ", ".join(
-                    c.name for c in self._store.list_collections()
-                )
+                all_names = ", ".join(c.name for c in all_collections)
                 return (
                     f"No documentation indexed for '{language}'. "
                     f"Available languages: {all_names}"
                 )
+        else:
+            collections = all_collections
 
         lines: list[str] = ["Indexed Documentation Sources", "=" * 30, ""]
         total_chunks = 0
@@ -276,9 +276,10 @@ class RetrievalEngine:
             lines.append("")
 
         lines.append("-" * 30)
+        lib_word = "library" if total_libraries == 1 else "libraries"
         lines.append(
             f"Total: {total_chunks:,} chunks across "
-            f"{len(collections)} language(s), {total_libraries} library/libraries"
+            f"{len(collections)} language(s), {total_libraries} {lib_word}"
         )
 
         return "\n".join(lines)
