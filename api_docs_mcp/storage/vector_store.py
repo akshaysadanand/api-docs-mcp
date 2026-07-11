@@ -160,6 +160,37 @@ class VectorStore:
             distances=results["distances"][0] if results["distances"] else [],
         )
 
+    def get_metadata(self, collection_name: str, where: dict) -> tuple[list[str], list[dict]]:
+        """Get metadata for matching documents without fetching the full content.
+
+        Args:
+            collection_name: Name of the collection.
+            where: Metadata filter (e.g., {"library": "tokio"}).
+
+        Returns:
+            A tuple of (list of document IDs, list of metadata dicts).
+        """
+        try:
+            collection = self._client.get_collection(collection_name)
+        except Exception as e:
+            print(
+                f"Warning: get_metadata failed for collection '{collection_name}': {e}",
+                file=sys.stderr,
+            )
+            return [], []
+
+        try:
+            results = collection.get(where=where, include=["metadatas"])
+            ids = results.get("ids") or []
+            metadatas = results.get("metadatas") or []
+            return ids, metadatas
+        except Exception as e:
+            print(
+                f"Warning: get_metadata query failed for collection '{collection_name}': {e}",
+                file=sys.stderr,
+            )
+            return [], []
+
     def delete_by_metadata(self, collection_name: str, where: dict) -> int:
         """Delete all documents matching a metadata filter.
 
