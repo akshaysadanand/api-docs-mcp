@@ -183,6 +183,7 @@ async def ingest_documentation(
     all_documents: list[str] = []
     all_metadatas: list[dict[str, Any]] = []
     seen_urls: set[str] = set()
+    updated_urls: set[str] = set()
     pages_skipped = 0
     pages_updated = 0
     pages_new = 0
@@ -203,6 +204,7 @@ async def ingest_documentation(
             pages_new += 1
         else:
             pages_updated += 1
+            updated_urls.add(page.url)
 
         chunks = chunk_document(page.markdown)
         for chunk in chunks:
@@ -270,11 +272,7 @@ async def ingest_documentation(
             )
 
     # URLs that were updated — delete old chunks before inserting new ones
-    updated_urls = set()
-    for page in pages:
-        if page.url in url_to_hash and url_to_hash[page.url] != _compute_page_hash(page.markdown):
-            updated_urls.add(page.url)
-
+    # (updated_urls was already tracked during Phase 2 diffing)
     if updated_urls:
         old_ids = [
             cid
