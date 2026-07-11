@@ -170,26 +170,11 @@ class VectorStore:
         Returns:
             A tuple of (list of document IDs, list of metadata dicts).
         """
-        try:
-            collection = self._client.get_collection(collection_name)
-        except Exception as e:
-            print(
-                f"Warning: get_metadata failed for collection '{collection_name}': {e}",
-                file=sys.stderr,
-            )
-            return [], []
-
-        try:
-            results = collection.get(where=where, include=["metadatas"])
-            ids = results.get("ids") or []
-            metadatas = results.get("metadatas") or []
-            return ids, metadatas
-        except Exception as e:
-            print(
-                f"Warning: get_metadata query failed for collection '{collection_name}': {e}",
-                file=sys.stderr,
-            )
-            return [], []
+        collection = self._client.get_collection(collection_name)
+        results = collection.get(where=where, include=["metadatas"])
+        ids = results.get("ids") or []
+        metadatas = results.get("metadatas") or []
+        return ids, metadatas
 
     def delete_by_metadata(self, collection_name: str, where: dict) -> int:
         """Delete all documents matching a metadata filter.
