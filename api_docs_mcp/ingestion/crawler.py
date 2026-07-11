@@ -7,11 +7,15 @@ for each page.
 
 from __future__ import annotations
 
+import asyncio
 import sys
+from collections import deque
 from dataclasses import dataclass
 from urllib.parse import urlparse, urljoin
 
 from crawl4ai import AsyncWebCrawler, BrowserConfig, CrawlerRunConfig, CacheMode
+
+_CRAWL_DELAY_SECONDS = 1.0
 
 
 @dataclass
@@ -21,6 +25,16 @@ class CrawlResult:
     url: str
     markdown: str
     title: str
+
+
+def _extract_markdown(result) -> str:
+    """Extract markdown content from a crawl4ai result.
+
+    Handles API differences between crawl4ai versions.
+    """
+    if hasattr(result, "markdown_v2") and result.markdown_v2:
+        return result.markdown_v2.raw_markdown
+    return result.markdown
 
 
 async def crawl_documentation(
@@ -56,8 +70,8 @@ async def crawl_documentation(
 
     visited: set[str] = set()
     results: list[CrawlResult] = []
-    # Queue entries: (url, depth)
-    queue: list[tuple[str, int]] = [(start_url, 0)]
+    # Queue entries: (url, depth) — use deque for O(1) popleft
+    queue: deque[tuple[str, int]] = deque([(start_url, 0)])
 
     browser_config = BrowserConfig(
         headless=True,
@@ -74,7 +88,10 @@ async def crawl_documentation(
 
     async with AsyncWebCrawler(config=browser_config) as crawler:
         while queue and len(results) < max_pages:
-            url, depth = queue.pop(0)
+            url, depth = queue.popleft()
+            # Rate limit: be polite to documentation servers
+            if results:
+                await asyncio.sleep(_CRAWL_DELAY_SECONDS)
 
             # Normalize URL (strip fragment and trailing slash for dedup)
             parsed = urlparse(url)
@@ -90,7 +107,7 @@ async def crawl_documentation(
                     print(f"  SKIP (failed): {url}", file=sys.stderr)
                     continue
 
-                markdown = result.markdown_v2.raw_markdown if hasattr(result, 'markdown_v2') and result.markdown_v2 else result.markdown
+                markdown = _extract_markdown(result)
                 if not markdown or len(markdown.strip()) < 100:
                     print(f"  SKIP (too short): {url}", file=sys.stderr)
                     continue
@@ -116,10 +133,14 @@ async def crawl_documentation(
                         clean_url = f"{abs_parsed.scheme}://{abs_parsed.netloc}{abs_parsed.path}"
                         if _is_same_scope(clean_url) and clean_url not in visited:
                             queue.append((clean_url, depth + 1))
+                    # Rate limit between pages
+                    await asyncio.sleep(_CRAWL_DELAY_SECONDS)
 
             except Exception as e:
                 print(f"  ERROR: {url}: {e}", file=sys.stderr)
                 continue
+            # Rate limit between pages
+            await asyncio.sleep(_CRAWL_DELAY_SECONDS)
 
     print(
         f"Crawl complete: {len(results)} pages crawled, "
