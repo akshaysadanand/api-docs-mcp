@@ -12,6 +12,17 @@ import sys
 import click
 
 
+def _get_engine():
+    """Create a RetrievalEngine with shared dependencies."""
+    from api_docs_mcp.embeddings.model import EmbeddingModel
+    from api_docs_mcp.storage.vector_store import VectorStore
+    from api_docs_mcp.retrieval.engine import RetrievalEngine
+
+    model = EmbeddingModel.load()
+    store = VectorStore()
+    return RetrievalEngine(model, store)
+
+
 @click.group()
 def main():
     """API Documentation MCP Server — index and search API docs for LLMs."""
@@ -47,21 +58,66 @@ def add(url: str, language: str, library: str, version: str, max_pages: int, max
             f"into '{result.language}/{result.library}'."
         )
 
-    asyncio.run(_run())
+    try:
+        asyncio.run(_run())
+    except Exception as e:
+        click.echo(f"Error: {e}", err=True)
+        sys.exit(1)
 
 
 @main.command("list")
 @click.option("--language", "-l", default=None, help="Filter to a specific language")
 def list_sources(language: str | None):
     """List all indexed documentation sources."""
-    from api_docs_mcp.embeddings.model import EmbeddingModel
     from api_docs_mcp.storage.vector_store import VectorStore
-    from api_docs_mcp.retrieval.engine import RetrievalEngine
 
-    model = EmbeddingModel.load()
-    store = VectorStore()
-    engine = RetrievalEngine(model, store)
-    click.echo(engine.list_sources(language=language))
+    try:
+        store = VectorStore()
+        collections = store.list_collections()
+        if not collections:
+            click.echo("No documentation has been indexed yet. Use 'add' to get started.")
+            return
+
+        if language:
+            collections = [c for c in collections if c.name == language]
+            if not collections:
+                all_names = ", ".join(
+                    c.name for c in store.list_collections()
+                )
+                click.echo(
+                    f"No documentation indexed for '{language}'. "
+                    f"Available languages: {all_names}"
+                )
+                return
+
+        lines: list[str] = ["Indexed Documentation Sources", "=" * 30, ""]
+        total_chunks = 0
+        total_libraries = 0
+
+        for col in sorted(collections, key=lambda c: c.name):
+            lines.append(f"{col.name}:")
+            sources = store.get_collection_metadata(col.name)
+            for src in sources:
+                version_str = f" (v{src.version})" if src.version != "latest" else ""
+                url_str = f" from {src.source_url}" if src.source_url else ""
+                lines.append(
+                    f"  - {src.library}{version_str} — "
+                    f"{src.chunk_count:,} chunks{url_str}"
+                )
+                total_chunks += src.chunk_count
+                total_libraries += 1
+            lines.append("")
+
+        lib_word = "library" if total_libraries == 1 else "libraries"
+        lines.append("-" * 30)
+        lines.append(
+            f"Total: {total_chunks:,} chunks across "
+            f"{len(collections)} language(s), {total_libraries} {lib_word}"
+        )
+        click.echo("\n".join(lines))
+    except Exception as e:
+        click.echo(f"Error: {e}", err=True)
+        sys.exit(1)
 
 
 @main.command()
@@ -74,14 +130,12 @@ def search(query: str, language: str, library: str | None, top_k: int):
 
     Example: api-docs-mcp search "parse json string" -l python
     """
-    from api_docs_mcp.embeddings.model import EmbeddingModel
-    from api_docs_mcp.storage.vector_store import VectorStore
-    from api_docs_mcp.retrieval.engine import RetrievalEngine
-
-    model = EmbeddingModel.load()
-    store = VectorStore()
-    engine = RetrievalEngine(model, store)
-    click.echo(engine.search(query, language=language.lower(), library=library, top_k=top_k))
+    try:
+        engine = _get_engine()
+        click.echo(engine.search(query, language=language.lower(), library=library, top_k=top_k))
+    except Exception as e:
+        click.echo(f"Error: {e}", err=True)
+        sys.exit(1)
 
 
 @main.command()
@@ -94,15 +148,19 @@ def remove(language: str, library: str):
     """
     from api_docs_mcp.storage.vector_store import VectorStore
 
-    store = VectorStore()
-    deleted = store.delete_by_metadata(
-        collection_name=language.lower(),
-        where={"library": library.lower()},
-    )
-    if deleted > 0:
-        click.echo(f"Removed {deleted} chunks for {language}/{library}.")
-    else:
-        click.echo(f"No indexed documentation found for {language}/{library}.")
+    try:
+        store = VectorStore()
+        deleted = store.delete_by_metadata(
+            collection_name=language.lower(),
+            where={"library": library.lower()},
+        )
+        if deleted > 0:
+            click.echo(f"Removed {deleted} chunks for {language}/{library}.")
+        else:
+            click.echo(f"No indexed documentation found for {language}/{library}.")
+    except Exception as e:
+        click.echo(f"Error: {e}", err=True)
+        sys.exit(1)
 
 
 @main.command()
