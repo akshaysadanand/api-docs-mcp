@@ -30,8 +30,8 @@ def _estimate_tokens(text: str) -> int:
 
 
 def _has_code_block(text: str) -> bool:
-    """Check if text contains a fenced code block."""
-    return "```" in text
+    """Check if text contains a fenced code block (``` delimiters)."""
+    return bool(re.search(r"^```", text, re.MULTILINE))
 
 
 def _split_by_headings(markdown: str) -> list[tuple[str, int, str]]:
