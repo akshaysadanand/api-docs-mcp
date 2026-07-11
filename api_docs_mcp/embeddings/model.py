@@ -25,9 +25,17 @@ class EmbeddingModel:
 
         Returns:
             An initialized EmbeddingModel ready for embedding.
+
+        Raises:
+            RuntimeError: If the model fails to load (network error, disk full, etc.).
         """
         print(f"Loading embedding model '{_MODEL_NAME}'...", file=sys.stderr)
-        model = SentenceTransformer(_MODEL_NAME)
+        try:
+            model = SentenceTransformer(_MODEL_NAME)
+        except Exception as e:
+            raise RuntimeError(
+                f"Failed to load embedding model '{_MODEL_NAME}': {e}"
+            ) from e
         print("Embedding model loaded.", file=sys.stderr)
         return cls(model)
 
