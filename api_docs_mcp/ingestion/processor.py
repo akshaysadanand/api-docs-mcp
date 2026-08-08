@@ -1,7 +1,7 @@
 """Ingestion processor: orchestrates crawl -> chunk -> embed -> store.
 
-This module ties together the crawler, chunker, embedding model, and
-vector store into a single pipeline.
+This module ties together the crawler, chunker, embedding model, vector store,
+and link graph store into a single pipeline.
 
 Supports incremental updates: pages whose content hasn't changed are
 skipped, and pages that were removed from the site are cleaned up.
@@ -15,9 +15,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from api_docs_mcp.ingestion.crawler import crawl_documentation
-from api_docs_mcp.ingestion.chunker import chunk_document
+from api_docs_mcp.ingestion.chunker import chunk_document, normalize_url
 from api_docs_mcp.embeddings.model import EmbeddingModel
 from api_docs_mcp.storage.vector_store import VectorStore
+from api_docs_mcp.storage.link_graph import LinkGraphStore
 
 
 @dataclass
@@ -98,11 +99,14 @@ def _load_existing_state(
         if not source_url:
             continue
 
+        # Normalize URL for consistent matching (fixes URL normalization defect)
+        normalized = normalize_url(source_url)
+
         page_hash = meta.get("page_hash", "")
         if page_hash:
-            url_to_hash[source_url] = page_hash
+            url_to_hash[normalized] = page_hash
 
-        url_to_chunk_ids.setdefault(source_url, []).append(chunk_id)
+        url_to_chunk_ids.setdefault(normalized, []).append(chunk_id)
 
     return url_to_hash, url_to_chunk_ids
 
@@ -114,8 +118,10 @@ async def ingest_documentation(
     version: str = "latest",
     max_pages: int = 200,
     max_depth: int = 3,
+    skip_indexed: bool = False,
     embedding_model: EmbeddingModel | None = None,
     vector_store: VectorStore | None = None,
+    link_graph_store: LinkGraphStore | None = None,
 ) -> IngestionResult:
     """Run the full ingestion pipeline: crawl -> chunk -> embed -> store.
 
@@ -129,8 +135,11 @@ async def ingest_documentation(
         version: Version string (default: 'latest').
         max_pages: Maximum pages to crawl.
         max_depth: Maximum link-following depth.
+        skip_indexed: If True, skip already-indexed URLs during crawl
+                      (they won't count toward max_pages).
         embedding_model: Pre-loaded EmbeddingModel (created if None).
         vector_store: Pre-initialized VectorStore (created if None).
+        link_graph_store: Pre-initialized LinkGraphStore (created if None).
 
     Returns:
         IngestionResult with statistics about the run.
@@ -140,20 +149,46 @@ async def ingest_documentation(
         embedding_model = EmbeddingModel.load()
     if vector_store is None:
         vector_store = VectorStore()
+    if link_graph_store is None:
+        link_graph_store = LinkGraphStore()
+
+    # Load existing state ONCE upfront (fixes redundant query defect)
+    url_to_hash, url_to_chunk_ids = _load_existing_state(
+        vector_store, language, library
+    )
+    existing_urls = set(url_to_hash.keys())
+
+    # Load persisted link graph for lossless zero-HTTP resume
+    initial_link_graph = link_graph_store.load(language, library)
+
+    # Build skip_urls from existing state if skip_indexed is enabled
+    skip_urls: set[str] | None = None
+    if skip_indexed and existing_urls:
+        skip_urls = existing_urls
+        print(
+            f"Will skip {len(skip_urls)} already-indexed URLs during crawl.",
+            file=sys.stderr,
+        )
 
     # --- Phase 1: Crawl ---
     print(f"\n{'='*50}", file=sys.stderr)
     print(f"Phase 1/3: Crawling {url}", file=sys.stderr)
     print(f"{'='*50}", file=sys.stderr)
 
-    pages = await crawl_documentation(
+    pages, updated_link_graph = await crawl_documentation(
         start_url=url,
         max_pages=max_pages,
         max_depth=max_depth,
+        skip_urls=skip_urls,
+        initial_link_graph=initial_link_graph,
     )
 
+    # Persist updated link graph
+    if updated_link_graph:
+        link_graph_store.save(language, library, updated_link_graph)
+
     if not pages:
-        print("ERROR: No pages crawled. Check the URL.", file=sys.stderr)
+        print("INFO: No new pages crawled.", file=sys.stderr)
         return IngestionResult(
             pages_crawled=0,
             pages_skipped=0,
@@ -163,11 +198,6 @@ async def ingest_documentation(
             library=library,
         )
 
-    # --- Pre-flight: Load existing state for incremental diffing ---
-    url_to_hash, url_to_chunk_ids = _load_existing_state(
-        vector_store, language, library
-    )
-    existing_urls = set(url_to_hash.keys())
     if existing_urls:
         print(
             f"Found {len(existing_urls)} previously indexed URLs for incremental diff.",
@@ -253,6 +283,11 @@ async def ingest_documentation(
 
     # --- Cleanup: Remove stale and replaced chunks ---
     chunks_deleted = 0
+
+    # Account for skipped URLs so they are not treated as deleted
+    # (fixes catastrophic data loss defect)
+    if skip_indexed and skip_urls:
+        seen_urls.update(skip_urls)
 
     # URLs that were in the DB but no longer crawled (removed from site)
     stale_urls = existing_urls - seen_urls

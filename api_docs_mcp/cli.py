@@ -36,7 +36,8 @@ def main():
 @click.option("--version", "-v", default="latest", help="Version string (default: latest)")
 @click.option("--max-pages", default=200, help="Maximum pages to crawl (default: 200)")
 @click.option("--max-depth", default=3, help="Maximum link depth (default: 3)")
-def add(url: str, language: str, library: str, version: str, max_pages: int, max_depth: int):
+@click.option("--skip-indexed", is_flag=True, help="Skip already-indexed URLs during crawl (they won't count toward max-pages)")
+def add(url: str, language: str, library: str, version: str, max_pages: int, max_depth: int, skip_indexed: bool):
     """Crawl and index documentation from a URL.
 
     Example: api-docs-mcp add "https://doc.rust-lang.org/std/" -l rust -L std
@@ -51,6 +52,7 @@ def add(url: str, language: str, library: str, version: str, max_pages: int, max
             version=version,
             max_pages=max_pages,
             max_depth=max_depth,
+            skip_indexed=skip_indexed,
         )
         click.echo(
             f"\nDone! Indexed {result.chunks_stored} chunks "
@@ -154,6 +156,9 @@ def remove(language: str, library: str):
             collection_name=language.lower(),
             where={"library": library.lower()},
         )
+        from api_docs_mcp.storage.link_graph import LinkGraphStore
+        LinkGraphStore().delete(language=language.lower(), library=library.lower())
+
         if deleted > 0:
             click.echo(f"Removed {deleted} chunks for {language}/{library}.")
         else:

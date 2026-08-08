@@ -12,6 +12,24 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from urllib.parse import urlparse
+
+
+def normalize_url(url: str) -> str:
+    """Normalize a URL for consistent comparison.
+
+    Strips whitespace, query parameters, fragments, and trailing slashes.
+    Always use this when comparing or storing URLs for deduplication.
+
+    Args:
+        url: The URL to normalize.
+
+    Returns:
+        Normalized URL string.
+    """
+    parsed = urlparse(url.strip())
+    path = parsed.path.rstrip("/")
+    return f"{parsed.scheme}://{parsed.netloc}{path}"
 
 
 @dataclass
